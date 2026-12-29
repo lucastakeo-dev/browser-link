@@ -1,0 +1,7 @@
+body { font: 16px/1.5 system-ui, sans-serif; color: #17253a; background: #f3f6fa; margin: 0; }
+main { max-width: 800px; margin: 32px auto; padding: 32px; background: white; border-radius: 12px; }
+label { display: block; margin: 16px 0; }
+input:not([type=checkbox]) { display: block; padding: 8px; width: min(100%, 500px); box-sizing: border-box; }
+button { padding: 9px 14px; margin: 4px; cursor: pointer; }
+li { padding: 12px 0; border-bottom: 1px solid #dde3ea; overflow-wrap: anywhere; }
+#error { color: #a31515; }

@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "rootDir": "extension",
+    "outDir": "dist/extension",
+    "noEmit": false,
+    "noEmitOnError": true,
+    "removeComments": true
+  },
+  "include": ["extension/**/*.ts"],
+  "exclude": ["dist", "node_modules", "test", "scripts"]
+}

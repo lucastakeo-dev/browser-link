@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Browser Link MCP",
+  "version": "0.1.0",
+  "description": "Share selected tabs with your local MCP client in WSL.",
+  "minimum_chrome_version": "120",
+  "permissions": ["tabs", "scripting", "storage", "alarms"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Configure Browser Link" },
+  "options_page": "options.html",
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*" }
+}
