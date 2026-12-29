@@ -1,80 +1,80 @@
-# Aprendendo Go no Browser Link
+# Learning Go in Browser Link
 
-O servidor foi reescrito em Go. A extensão é escrita em TypeScript e compilada para JavaScript, que usa as APIs do navegador. Depois da compilação, o servidor roda como um executável Linux no WSL; Go e Node não precisam estar instalados na máquina que apenas executar esse binário.
+The server was rewritten in Go. The extension is written in TypeScript and compiled to JavaScript, which uses browser APIs. After compilation, the server runs as a Linux executable in WSL. Go and Node do not need to be installed on a machine that only runs the compiled executable.
 
-## 1. Comece pela entrada do programa
+## 1. Start at the entrypoint
 
-Abra [`cmd/browser-link-mcp/main.go`](../cmd/browser-link-mcp/main.go). Um executável Go usa `package main` e uma função `main()`.
+Open [`cmd/browser-link-mcp/main.go`](../cmd/browser-link-mcp/main.go). A Go executable uses `package main` and a `main()` function.
 
-Aqui `main()` chama `run()`, que retorna um `error`. Isso permite tratar erros em um lugar e usar `defer` dentro de `run()` para liberar os recursos antes de sair. `os.Exit` encerra imediatamente e não executa os `defer` pendentes; por isso ele fica na função externa.
+Here, `main()` calls `run()`, which returns an `error`. This centralizes error handling while allowing `defer` inside `run()` to release resources before returning. `os.Exit` terminates immediately without running pending deferred functions, so it belongs in the outer function.
 
-O caminho normal é: ler configuração → abrir ponte WebSocket → registrar ferramentas → servir MCP por stdio. As flags `--generate-token` e `--version` encerram antes de iniciar o servidor.
+The normal flow is: read configuration, open the WebSocket bridge, register tools, and serve MCP over stdio. The `--generate-token` and `--version` flags exit before starting the server.
 
-## 2. Tipos e structs no lugar de objetos livres
+## 2. Types and structs instead of unrestricted objects
 
-Em [`internal/config/config.go`](../internal/config/config.go), `Config` é uma `struct` com `Token string`, `Port int` e `Browser string`. Você define os campos e seus tipos; o compilador rejeita, por exemplo, uma string atribuída a `Port`.
+In [`internal/config/config.go`](../internal/config/config.go), `Config` is a struct with `Token string`, `Port int`, and `Browser string`. You define the fields and their types. The compiler rejects assigning a string to `Port`, for example.
 
-Campos e funções que começam com letra maiúscula são exportados do pacote: `Config`, `Load`, `Request`. Nomes minúsculos, como `pendingCall`, ficam restritos ao pacote.
+Names starting with an uppercase letter are exported from the package, such as `Config`, `Load`, and `Request`. Lowercase names such as `pendingCall` remain private to the package.
 
-[`internal/server/server.go`](../internal/server/server.go) contém a struct `arguments`. As tags como `json:"tabId,omitempty"` indicam o nome usado no JSON e quando omitir valores vazios. `TabID` no Go corresponde a `tabId` na extensão.
+[`internal/server/server.go`](../internal/server/server.go) defines the `arguments` struct. Tags such as `json:"tabId,omitempty"` specify JSON field names and when to omit empty values. Go's `TabID` corresponds to `tabId` in the extension.
 
-Alguns campos são ponteiros, como `Value *string`. Isso permite distinguir um valor ausente (`nil`) de uma string vazia (`""`). A ferramenta de preenchimento precisa aceitar uma string vazia para limpar um campo, mas rejeitar a ausência do argumento.
+Some fields are pointers, such as `Value *string`. This distinguishes a missing value (`nil`) from an empty string (`""`). The fill tool must accept an empty string to clear an input while rejecting a missing argument.
 
-## 3. Erros são valores retornados
+## 3. Errors are return values
 
-Funções Go podem retornar mais de um resultado. `config.Load` retorna `(Config, error)`. O padrão `if err != nil` trata a falha explicitamente antes de usar o resultado.
+Go functions can return more than one value. `config.Load` returns `(Config, error)`. The `if err != nil` pattern handles a failure explicitly before using the result.
 
-Uma função que retorna `nil` como erro sinaliza sucesso. Não usamos exceções para falhas normais de configuração ou rede. `fmt.Errorf` com `%w` preserva um erro interno, permitindo verificá-lo depois com `errors.Is`.
+A `nil` error indicates success. Normal configuration and network failures do not use exceptions. `fmt.Errorf` with `%w` wraps an underlying error so callers can inspect it with `errors.Is`.
 
-## 4. Interfaces descrevem o que precisamos
+## 4. Interfaces describe what a component needs
 
-`BrowserBridge`, em `internal/server/server.go`, exige apenas dois métodos: `Status` e `Request`. O servidor MCP não precisa conhecer o funcionamento do WebSocket.
+`BrowserBridge` in `internal/server/server.go` requires only two methods: `Status` and `Request`. The MCP server does not need to know how the WebSocket connection works.
 
-O tipo `Bridge` implementa esses métodos. Nos testes, `fakeBridge` implementa os mesmos métodos e devolve respostas previsíveis. Go reconhece essa implementação automaticamente; não existe uma palavra-chave `implements`.
+The `Bridge` type implements those methods. In tests, `fakeBridge` implements the same methods and returns predictable responses. Go recognizes that implementation automatically; there is no `implements` keyword.
 
-Isso separa o contrato de ferramentas da rede e permite testar o MCP com uma ponte simulada.
+This separates the tool contract from networking and lets tests use a simulated bridge.
 
-## 5. Goroutines e canais coordenam a concorrência
+## 5. Goroutines and channels coordinate concurrency
 
-Em [`internal/bridge/bridge.go`](../internal/bridge/bridge.go), `go p.heartbeat()` inicia uma goroutine: uma função executada concorrentemente, gerenciada pelo runtime Go.
+In [`internal/bridge/bridge.go`](../internal/bridge/bridge.go), `go p.heartbeat()` starts a goroutine: a function executing concurrently, managed by the Go runtime.
 
-Cada chamada recebe um ID e um canal de resposta. O leitor WebSocket encontra a chamada pendente pelo ID e envia o resultado ao canal correspondente. `Request` usa `select` para aguardar um dos acontecimentos:
+Each call gets an ID and a response channel. The WebSocket reader finds the pending call by its ID and sends the result to that channel. `Request` uses `select` to wait for one of three events:
 
-- A resposta chegou.
-- A conexão fechou.
-- O contexto foi cancelado ou atingiu o timeout.
+- A response arrives.
+- The connection closes.
+- The context is cancelled or reaches its deadline.
 
-O canal de resposta tem capacidade 1. Se o cliente parar de esperar antes de uma resposta tardia, o leitor consegue entregar esse resultado sem ficar bloqueado.
+The response channel has capacity 1. If a caller stops waiting before a late response arrives, the reader can deliver the result without blocking.
 
-Uma goroutine não equivale a uma thread dedicada. Ainda assim, estado compartilhado exige sincronização.
+A goroutine is not a dedicated operating system thread. Shared state still requires synchronization.
 
-## 6. Mutex protege os mapas
+## 6. A mutex protects maps
 
-A ponte mantém mapas de navegadores conectados e chamadas pendentes. Conexões e chamadas MCP podem acessar esses mapas simultaneamente.
+The bridge stores connected browsers and pending calls in maps. Connections and MCP calls may access those maps concurrently.
 
-`sync.Mutex` protege essas leituras e escritas. O padrão é adquirir com `Lock` e liberar com `Unlock`. Sem sincronização, acessos simultâneos a mapas podem causar erros e condições de corrida.
+`sync.Mutex` protects reads and writes. Acquire it with `Lock` and release it with `Unlock`. Unsynchronized concurrent map access can cause races and runtime failures.
 
-O campo `writeMu` protege especificamente a escrita no WebSocket, pois a biblioteca permite apenas um escritor de mensagens de dados por conexão. `sync.Once` garante que fechar a conexão e o canal `done` aconteça uma única vez.
+The `writeMu` field specifically protects WebSocket writes because the library allows one data-message writer per connection. `sync.Once` ensures that closing the connection and its `done` channel happens only once.
 
-## 7. Context e defer controlam o tempo de vida
+## 7. Context and defer manage lifetimes
 
-`context.Context` carrega cancelamento e prazo. O SDK entrega o contexto da chamada MCP ao handler; a ponte acrescenta um timeout de 15 segundos com `context.WithTimeout`.
+`context.Context` carries cancellation and deadlines. The SDK gives the tool handler an MCP request context; the bridge adds a 15-second timeout with `context.WithTimeout`.
 
-`defer cancel()` libera os recursos desse timeout ao retornar. `defer b.Close()` fecha a ponte quando o servidor termina. `signal.NotifyContext` cancela o processo ao receber interrupção ou SIGTERM.
+`defer cancel()` releases timeout resources when the function returns. `defer b.Close()` closes the bridge when the server exits. `signal.NotifyContext` cancels the process context on an interrupt or SIGTERM.
 
-Cancelar a espera não desfaz uma ação que o navegador já iniciou. Por isso o servidor avisa que um clique pode ter ocorrido antes da desconexão e não o repete automaticamente.
+Cancelling the wait does not undo an action the browser has already started. That is why the server warns that a click may have happened before a disconnection and never retries it automatically.
 
-## 8. Bibliotecas, módulo e binário
+## 8. Libraries, modules, and executables
 
-[`go.mod`](../go.mod) define o nome do módulo, a versão mínima Go e as dependências diretas. `go mod tidy` resolve os pacotes usados e gera `go.sum`, que guarda checksums das dependências. Esses arquivos devem ser revisados e versionados.
+[`go.mod`](../go.mod) defines the module name, minimum Go version, and direct dependencies. `go mod tidy` resolves used packages and generates `go.sum`, which records dependency checksums. Review and commit the resulting module files.
 
-O SDK oficial implementa MCP. Gorilla WebSocket implementa o canal com a extensão. O projeto implementa autenticação, validação dos argumentos e roteamento; a seleção das abas e as permissões dos sites são verificadas na extensão.
+The official SDK implements MCP. Gorilla WebSocket provides the channel to the extension. This project implements authentication, argument validation, and routing; the extension checks tab sharing and site permissions.
 
-`CGO_ENABLED=0 go build -trimpath -o bin/browser-link-mcp ./cmd/browser-link-mcp` gera o executável para o sistema e a arquitetura usados na compilação. Um binário Linux amd64 não é automaticamente executável Windows ou Linux arm64; cada alvo exige sua compilação.
+`CGO_ENABLED=0 go build -trimpath -o bin/browser-link-mcp ./cmd/browser-link-mcp` builds for the operating system and architecture used for compilation. A Linux amd64 executable does not automatically run on Windows or Linux arm64; each target needs its own build.
 
-## 9. Experimento guiado
+## 9. Guided exercise
 
-Quando Go estiver disponível, comece pelos testes de configuração:
+With Go installed, start with the configuration tests:
 
 ```sh
 go mod tidy
@@ -85,14 +85,14 @@ go test -race -v ./internal/bridge
 go test -v ./cmd/browser-link-mcp
 ```
 
-Leia primeiro `TestLoad`, depois `TestParseArguments` e `TestMCPHandshakeToolsAndErrors`. Eles mostram a diferença entre testar uma função, testar argumentos e testar uma conversa MCP.
+Read `TestLoad` first, followed by `TestParseArguments` and `TestMCPHandshakeToolsAndErrors`. They show the difference between testing a function, testing arguments, and testing an MCP conversation.
 
-Como exercício, adicione um caso que verifica a porta `-1` em `TestLoad`. Execute o teste antes de mudar a implementação e observe que a regra existente já cobre esse valor. Depois explore `TestTimeoutCancellationAndDisconnect` para acompanhar o ciclo de uma chamada de rede.
+As an exercise, add a case for port `-1` to `TestLoad`. Run the test before changing the implementation and notice that the existing validation already rejects it. Then explore `TestTimeoutCancellationAndDisconnect` to follow a network call's lifecycle.
 
-Os testes Go deste projeto ainda não foram executados no ambiente de desenvolvimento inicial por falta do compilador e acesso ao download. O guia descreve o código escrito, sem afirmar que a compilação já foi validada.
+Go was unavailable in the initial local development environment. The [initial GitHub Actions run](https://github.com/lucastakeo-dev/browser-link/actions/runs/52588120267) subsequently passed Go vet, race-enabled tests, and compilation. These automated results do not replace manual validation of the complete Edge/Windows integration.
 
-## Referências
+## References
 
 - [A Tour of Go](https://go.dev/tour/)
 - [Effective Go](https://go.dev/doc/effective_go)
-- [SDK oficial MCP Go](https://github.com/modelcontextprotocol/go-sdk)
+- [Official MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)

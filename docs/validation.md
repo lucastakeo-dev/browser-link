@@ -1,45 +1,52 @@
-# Validação atual
+# Validation Status
 
-## Waves — migração da extensão para TypeScript
+## Waves — extension migration to TypeScript
 
-| Wave | Áreas | Estado | Próximo passo |
+| Wave | Areas | Status | Next step |
 | --- | --- | --- | --- |
-| 1 — Revisar entradas e build | WebSocket, storage, DOM e ferramentas locais | Concluída | Contratos definidos com tipos e validação runtime |
-| 2 — Migrar e validar dados | `extension/*.ts`, `test/*.ts`, tsconfigs e build | Concluída | Tipos estritos, mensagens e limites testados |
-| 3 — Validar e documentar | lockfile, CI, Makefile, README e artefatos | Concluída localmente | Testar a extensão compilada no Edge com o servidor Go |
+| 1 — Review inputs and build | WebSocket, storage, DOM, and local tooling | Complete | Contracts defined with types and runtime validation |
+| 2 — Migrate and validate data | `extension/*.ts`, `test/*.ts`, tsconfigs, and build | Complete | Strict types, messages, and limits tested |
+| 3 — Validate and document | Lockfile, CI, Makefile, README, and artifacts | Complete locally and in CI | Test the compiled extension in Edge with the Go server |
 
-## Evidência local da extensão
+## Local extension evidence
 
-- Ambiente: WSL/Linux, Node.js 26.13.0, TypeScript 5.9.3.
-- Ferramentas de desenvolvimento instaladas offline a partir do cache público local do npm. A consulta online ao registro continuou falhando com `EAI_AGAIN`; nenhuma restrição de rede foi contornada.
-- `package-lock.json` gerado com versões e integridades das dependências de desenvolvimento. A extensão não depende de bibliotecas externas em runtime.
-- `npm run check`: aprovado com `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitReturns`, verificação de variáveis não usadas e erros de catch como `unknown`.
-- `npm run build`: aprovado; gera JavaScript e arquivos estáticos em `dist/extension`. O diretório de saída é limpo a cada build e ignorado no Git.
-- `node --test --test-isolation=none test/*.test.ts`: 36 testes passaram, sem falhas ou skips.
-- Cobertura funcional: configurações, compartilhamento de abas e permissões de sites; argumentos, URLs e seletores; validação de mensagens WebSocket; autenticação e rejeição de comandos antecipados/duplicados; origem das mensagens de reconexão; resultados de página e limite UTF-8 de 1 MiB; cliques e preenchimento sem submissão.
-- Verificação adicional dos 11 artefatos gerados: manifest e arquivos estáticos presentes, imports convertidos para `.js` e função de página compilada executada isoladamente sem depender do escopo do módulo.
-- Os testes da extensão usam APIs de navegador e DOM simulados. Não substituem testes no Edge real.
-- O runner Node deste ambiente apresenta apenas o resumo de arquivos com isolamento padrão. O comando acima executa os casos explicitamente e expõe os resultados individuais.
-- Comentários de código não foram adicionados. `docs/agents.md` não existe.
+- Environment: WSL/Linux, Node.js 26.13.0, TypeScript 5.9.3.
+- Development tooling was installed offline from the local public npm cache. Online registry access continued failing with `EAI_AGAIN`; no network restrictions were bypassed.
+- `package-lock.json` records development dependency versions and integrity hashes. The extension has no external runtime libraries.
+- `npm run check` passed with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitReturns`, unused-variable checks, and `unknown` catch values.
+- `npm run build` passed and generated JavaScript and static assets in `dist/extension`. Every build cleans that output directory, which Git ignores.
+- `node --test --test-isolation=none test/*.test.ts`: 36 tests passed, with no failures or skips.
+- Functional coverage includes settings, shared tabs, site permissions, arguments, URLs, selectors, WebSocket validation, authentication ordering, duplicate IDs, reconnect sender validation, page results, the 1 MiB UTF-8 response limit, clicks, and filling without submission.
+- Additional checks verified all 11 generated artifacts: manifest and static files were present, imports used `.js` extensions, and the compiled page function executed in isolation without its module scope.
+- Extension tests use mocked browser APIs and DOM objects. They do not replace real Edge testing.
+- With default process isolation, the Node runner in this environment displayed file summaries only. The explicit command above exposed the individual test results.
+- No code comments were added. `docs/agents.md` does not exist.
 
-## Estado do servidor Go
+## CI evidence and Go server status
 
-O código Go permanece na versão anterior: dependências diretas fixadas no `go.mod` (SDK oficial MCP Go 1.9.1 e Gorilla WebSocket 1.5.3), exigindo Go 1.25+. Go não está instalado no ambiente; download oficial falhou por DNS. Ainda não houve compilação, gofmt, go vet ou execução dos testes Go. `go.sum` permanece pendente.
+The [initial CI run](https://github.com/lucastakeo-dev/browser-link/actions/runs/52588120267), for commit `04d76343654aac30350e51f6d1b0555a6820f76a`, completed successfully:
 
-## Roteiro para validar o fluxo completo
+- Server job: `go mod tidy`, `go vet ./...`, race-enabled Go tests, and executable compilation passed.
+- Extension job: `npm ci`, strict type checking, tests, and the extension build passed.
 
-1. Em um WSL com uma versão suportada do Go 1.25+, executar `go mod tidy` e revisar `go.mod`/`go.sum`.
-2. Executar `gofmt -w cmd internal`, `go vet ./...` e `go test -race -count=1 -timeout=60s ./...`.
-3. Compilar com `CGO_ENABLED=0 go build -trimpath -o bin/browser-link-mcp ./cmd/browser-link-mcp`.
-4. Executar `npm ci`, `npm run check`, `npm test` e `npm run build`. Carregar exclusivamente `dist/extension` no Edge (Chromium 120+).
-5. Gerar um token com `--generate-token`, configurar o binário por stdio no cliente MCP e salvar o mesmo token/porta na extensão. Não versionar tokens.
-6. Confirmar lista vazia de navegadores antes de conectar; token incorreto deve falhar e token correto deve conectar.
-7. Compartilhar uma aba de teste sem dados reais. Verificar leitura, clique sem efeito externo e preenchimento sem submissão. Confirmar bloqueios para aba não compartilhada, senha/arquivo, seletor ambíguo e site de destino sem permissão.
-8. Autorizar outro site de teste e navegar. Aguardar o carregamento antes de ler. Atualizar a lista se a aba mudar durante a concessão da permissão.
-9. Revogar a aba e confirmar rejeição nas chamadas seguintes. Reiniciar o navegador e confirmar que precisa compartilhar novamente.
-10. Reiniciar o servidor e conferir reconexão. Encerrar o cliente MCP e verificar que o processo e a porta são liberados.
-11. Repetir no Chrome; conectar Edge e Chrome simultaneamente e confirmar roteamento pelo argumento `browser`. Dois perfis do mesmo tipo devem ser rejeitados.
+The Go server pins the official MCP Go SDK 1.9.1 and Gorilla WebSocket 1.5.3, requiring Go 1.25+. Go was unavailable locally and the official download failed because of DNS resolution, so local Go compilation, formatting, vet, and test execution were not performed. CI provided the automated Go validation. `go.sum` and indirect requirements still need to be generated, reviewed, and committed; CI currently resolves them during each run.
 
-## Publicação
+## Complete integration checklist
 
-Publicação inicial autorizada pelo usuário em `lucastakeo-dev/browser-link`, repositório público, na branch `main`. Typecheck, build e os 36 testes da extensão foram revalidados para esta entrega. O projeto permanece identificado como protótipo até compilar o servidor Go e concluir a validação em navegador real. A autorização desta entrega não autoriza pushes de novas tarefas.
+1. In WSL with a supported Go release at version 1.25 or later, run `go mod tidy` and review `go.mod` and `go.sum`.
+2. Run `gofmt -w cmd internal`, `go vet ./...`, and `go test -race -count=1 -timeout=60s ./...`.
+3. Compile with `CGO_ENABLED=0 go build -trimpath -o bin/browser-link-mcp ./cmd/browser-link-mcp`.
+4. Run `npm ci`, `npm run check`, `npm test`, and `npm run build`. Load only `dist/extension` in Edge (Chromium 120+).
+5. Generate a token with `--generate-token`, configure the executable as a stdio MCP server, and save the same token and port in the extension. Never commit generated tokens.
+6. Confirm an empty browser list before connecting. An incorrect token must fail; a correct token must connect.
+7. Share a test tab without real data. Verify reading, a click without external effects, and filling without submission. Confirm rejection of unshared tabs, password/file inputs, ambiguous selectors, and destinations without site permission.
+8. Authorize another test site and navigate to it. Wait for loading before reading. Refresh the tab list if a tab changes while permission is being granted.
+9. Revoke the tab and confirm subsequent calls fail. Restart the browser and confirm tabs must be shared again.
+10. Restart the server and check reconnection. Close the MCP client and verify that the process exits and releases the port.
+11. Repeat with Chrome. Connect Edge and Chrome simultaneously and verify routing through the `browser` argument. Two profiles of the same browser type must be rejected.
+
+## Publication and documentation
+
+The initial project was published to the public `lucastakeo-dev/browser-link` repository on `main`, with explicit user approval for that delivery. Both CI jobs passed. The project remains a prototype until manual Windows/browser integration is validated. That approval does not authorize pushes for subsequent tasks.
+
+The user authorized publishing the shared AI instructions and English documentation updates on `docs/agent-guidelines`. Project documentation, notes, and AI instructions must remain in English. User-facing conversations use Brazilian Portuguese by default.
